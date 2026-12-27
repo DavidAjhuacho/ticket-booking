@@ -33,6 +33,9 @@ app.get("/events", (req, res) => {
 
 // Create a new event
 app.post("/events", (req, res) => {
+  if (!req.body.name || !req.body.date || !req.body.totalSeats) {
+    return res.status(400).json({ error: "name, date and totalSeats are required" });
+  }
   const newEvent = {
     id: events.length + 1,
     name: req.body.name,
