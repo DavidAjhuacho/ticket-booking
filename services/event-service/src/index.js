@@ -23,6 +23,11 @@ app.get("/health", (req, res) => {
   res.json({ service: "event-service", status: "ok" });
 });
 
+app.get("/events", (req, res) => {
+  // 6. Send this answer back
+  res.json(events);
+});
+
 // 7. Turn the server on and wait for requests
 app.listen(PORT, () => {
   // 8. Runs once, when the server is ready
