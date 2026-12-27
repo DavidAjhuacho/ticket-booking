@@ -31,6 +31,20 @@ app.get("/events", (req, res) => {
   res.json(events);
 });
 
+// Create a new event
+app.post("/events", (req, res) => {
+  const newEvent = {
+    id: events.length + 1,
+    name: req.body.name,
+    date:  req.body.date,
+    totalSeats:  req.body.totalSeats,
+  };
+  events.push(newEvent);
+  res.status(201).json(newEvent);
+});
+
+
+
 // 7. Turn the server on and wait for requests
 app.listen(PORT, () => {
   // 8. Runs once, when the server is ready
