@@ -14,8 +14,11 @@ app.use(express.json());
 const events = [
   { id: 1, name: "Rock Concert", date: "2027-02-10", totalSeats: 100 },
   { id: 2, name: "Movie Night", date: "2027-02-15", totalSeats: 50 },
+   { id: 3, name: "Theather Night", date: "2027-02-15", totalSeats: 502 },
 ];
 
+
+//ENDPOINTS: health, events
 
 // 5. When someone visits /health, run this function
 app.get("/health", (req, res) => {
