@@ -10,6 +10,13 @@ const PORT = process.env.PORT || 3001;
 // 4. Convert incoming JSON into a JavaScript object
 app.use(express.json());
 
+// Temporary storage, we will replace it with MongoDB later
+const events = [
+  { id: 1, name: "Rock Concert", date: "2027-02-10", totalSeats: 100 },
+  { id: 2, name: "Movie Night", date: "2027-02-15", totalSeats: 50 },
+];
+
+
 // 5. When someone visits /health, run this function
 app.get("/health", (req, res) => {
   // 6. Send this answer back
