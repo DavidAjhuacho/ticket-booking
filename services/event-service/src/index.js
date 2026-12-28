@@ -73,7 +73,31 @@ app.post("/events", async (req, res) => {
   res.status(201).json(newEvent);
 });
 
+// Consulta: "busca el evento con este id" (como buscar una clave en un map)
+// ":id" es un hueco: Express lo llena con lo que venga después de /events/
+app.get("/events/:id", async (req, res) => {
 
+  // Entrada inválida: el texto ni siquiera tiene forma de id
+  // 400 significa "tus datos están mal"
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ error: "Invalid event id" });
+  }
+
+  // req.params.id es el id que vino en la URL (tu entrada)
+  // findById lo busca en MongoDB (como el find de un map)
+  // await espera la respuesta, porque MongoDB es otro programa
+  const event = await Event.findById(req.params.id);
+
+  // No lo encontró: event vale null (como cuando find te da end())
+  if (!event) {
+    // 404 significa "no existe"
+    // El return corta aquí, así que lo de abajo no se ejecuta
+    return res.status(404).json({ error: "Event not found" });
+  }
+
+  // Lo encontró: envía el evento (tu cout)
+  res.json(event);
+});
 
 // Connect to the database before accepting requests
 const MONGO_URL = process.env.MONGO_URL || "mongodb://127.0.0.1:27017/event-service";
