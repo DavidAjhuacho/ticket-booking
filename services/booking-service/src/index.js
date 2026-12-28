@@ -3,6 +3,11 @@ import express from "express";
 import mongoose from "mongoose";
 import Booking from "./models/Booking.js";
 
+// Trae la librería que habla con RabbitMQ
+import amqp from "amqplib";
+
+
+
 // Crea el servidor, todavía apagado
 const app = express();
 
@@ -61,7 +66,12 @@ app.post("/bookings", async (req, res) => {
     eventName: event.name,
     seats: seats,
   });
+    // El mensaje: qué reserva hay que cobrar
+  const message = { bookingId: booking._id, seats: booking.seats };
 
+  // push a la cola "payments"
+  // JSON.stringify lo vuelve texto y Buffer.from lo vuelve bytes, que es lo que viaja
+  channel.sendToQueue("payments", Buffer.from(JSON.stringify(message)), { persistent: true });
   // Responde con la reserva guardada
   res.status(201).json(booking);
 });
@@ -81,6 +91,20 @@ app.get("/bookings", async (req, res) => {
 const MONGO_URL = process.env.MONGO_URL || "mongodb://127.0.0.1:27017/booking-service";
 await mongoose.connect(MONGO_URL);
 console.log("Connected to MongoDB");
+
+
+// Se conecta a RabbitMQ, el programa que guarda las colas
+const RABBITMQ_URL = process.env.RABBITMQ_URL || "amqp://127.0.0.1";
+const connection = await amqp.connect(RABBITMQ_URL);
+
+// El canal es por donde se mandan y reciben los mensajes
+const channel = await connection.createChannel();
+
+// Crea la cola "payments" si no existe (como declarar una queue)
+await channel.assertQueue("payments", { durable: true });
+console.log("Connected to RabbitMQ");
+
+
 
 // Enciende el servidor y espera consultas
 app.listen(PORT, () => {
