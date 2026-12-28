@@ -104,7 +104,21 @@ const channel = await connection.createChannel();
 await channel.assertQueue("payments", { durable: true });
 console.log("Connected to RabbitMQ");
 
+// Escucha los veredictos de Payment
+await channel.assertQueue("payment-results", { durable: true });
+await channel.consume("payment-results", async (message) => {
+  const result = JSON.parse(message.content.toString());
 
+  // Elige el nuevo estado según el veredicto
+  const status = result.approved ? "CONFIRMED" : "CANCELLED";
+
+  // Busca la reserva por su id y le cambia el estado
+  await Booking.findByIdAndUpdate(result.bookingId, { status: status });
+  console.log(`Booking ${result.bookingId}: ${status}`);
+
+  // Ya lo procesé: se borra de la cola
+  channel.ack(message);
+});
 
 // Enciende el servidor y espera consultas
 app.listen(PORT, () => {
