@@ -68,6 +68,7 @@ app.post("/events", async (req, res) => {
     name: req.body.name,
     date: req.body.date,
     totalSeats: req.body.totalSeats,
+    availableSeats: req.body.totalSeats, // Initialize availableSeats to totalSeats
   });
 
   res.status(201).json(newEvent);
@@ -98,6 +99,49 @@ app.get("/events/:id", async (req, res) => {
   // Lo encontró: envía el evento (tu cout)
   res.json(event);
 });
+
+
+// Alguien quiere apartar asientos del evento :id
+app.post("/events/:id/reserve", async (req, res) => {
+
+  // Cuántos asientos quiere (la x de la consulta)
+  const seats = req.body.seats;
+
+  // PASO 1: ¿la entrada tiene sentido?
+  // El || es "o": basta que falle una cosa para rechazar
+  if (
+    !mongoose.isValidObjectId(req.params.id) || // el id está mal escrito
+    !Number.isInteger(seats) ||                 // no es un entero, por ejemplo 2.5 u "hola"
+    seats <= 0                                  // pide 0 o negativos
+  ) {
+    return res.status(400).json({ error: "Invalid event id or seats" });
+  }
+
+  // PASO 2: busca el evento y resta los asientos
+  const event = await Event.findOneAndUpdate(
+
+    // QUÉ BUSCO: el evento con ese id Y que tenga suficientes asientos
+    // $gte significa ">=", o sea: availableSeats >= seats
+    { _id: req.params.id, availableSeats: { $gte: seats } },
+
+    // QUÉ LE HAGO: availableSeats += -seats, o sea, resta
+    // $inc significa "+="
+    { $inc: { availableSeats: -seats } },
+
+    // QUÉ ME DEVUELVE: el evento después de restar
+    { returnDocument: "after" }
+  );
+
+  // PASO 3: si no encontró ninguno, event es null
+  // Pasa si no alcanzan los asientos o si el evento no existe
+  if (!event) {
+    return res.status(409).json({ error: "Not enough seats" });
+  }
+
+  // PASO 4: todo bien, responde con el evento actualizado
+  res.json(event);
+});
+
 
 // Connect to the database before accepting requests
 const MONGO_URL = process.env.MONGO_URL || "mongodb://127.0.0.1:27017/event-service";
