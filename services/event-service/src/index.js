@@ -1,6 +1,7 @@
 // 1. Import the Express library
 import express from "express";
-
+import mongoose from "mongoose";
+import Event from "./models/Event.js";
 // 2. Create the server (still off)
 const app = express();
 
@@ -26,12 +27,21 @@ app.get("/health", (req, res) => {
   res.json({ service: "event-service", status: "ok" });
 });
 
+/*
 app.get("/events", (req, res) => {
   // 6. Send this answer back
   res.json(events);
 });
+*/
+
+// Return all the events
+app.get("/events", async (req, res) => {
+  const events = await Event.find();
+  res.json(events);
+});
 
 // Create a new event
+/*
 app.post("/events", (req, res) => {
   if (!req.body.name || !req.body.date || !req.body.totalSeats) {
     return res.status(400).json({ error: "name, date and totalSeats are required" });
@@ -45,8 +55,30 @@ app.post("/events", (req, res) => {
   events.push(newEvent);
   res.status(201).json(newEvent);
 });
+*/
+
+// Create a new event
+app.post("/events", async (req, res) => {
+  // keep your validation "if" here
+  // Reject the request if any field is missing
+  if (!req.body.name || !req.body.date || !req.body.totalSeats) {
+    return res.status(400).json({ error: "name, date and totalSeats are required" });
+  }
+  const newEvent = await Event.create({
+    name: req.body.name,
+    date: req.body.date,
+    totalSeats: req.body.totalSeats,
+  });
+
+  res.status(201).json(newEvent);
+});
 
 
+
+// Connect to the database before accepting requests
+const MONGO_URL = process.env.MONGO_URL || "mongodb://127.0.0.1:27017/event-service";
+await mongoose.connect(MONGO_URL);
+console.log("Connected to MongoDB");
 
 // 7. Turn the server on and wait for requests
 app.listen(PORT, () => {
