@@ -1,18 +1,20 @@
 import express from "express";
-// Trae Mongoose y tu modelo de reservas
 import mongoose from "mongoose";
-import Booking from "./models/Booking.js";
-
-// Trae la librería que habla con RabbitMQ
 import amqp from "amqplib";
-
-
+import Booking from "./models/Booking.js";
 
 // Crea el servidor, todavía apagado
 const app = express();
 
-// Elige el puerto: el configurado o, si no hay, el 3002
+// Configuración: puerto y direcciones de los otros programas
 const PORT = process.env.PORT || 3002;
+const EVENT_SERVICE_URL = process.env.EVENT_SERVICE_URL || "http://localhost:3001";
+const MONGO_URL = process.env.MONGO_URL || "mongodb://127.0.0.1:27017/booking-service";
+const RABBITMQ_URL = process.env.RABBITMQ_URL || "amqp://127.0.0.1";
+
+// Nombres de las colas: una de ida y otra de vuelta
+const PAYMENTS_QUEUE = "payments";
+const RESULTS_QUEUE = "payment-results";
 
 // Traduce los datos que llegan en JSON
 app.use(express.json());
@@ -22,30 +24,29 @@ app.get("/health", (req, res) => {
   res.json({ service: "booking-service", status: "ok" });
 });
 
-
-// Dirección del otro microservicio
-const EVENT_SERVICE_URL = process.env.EVENT_SERVICE_URL || "http://localhost:3001";
+// Devuelve todas las reservas
+app.get("/bookings", async (req, res) => {
+  const bookings = await Booking.find();
+  res.json(bookings);
+});
 
 // Crea una reserva
 app.post("/bookings", async (req, res) => {
-  // Saca los dos datos de la entrada
   const eventId = req.body.eventId;
   const seats = req.body.seats;
+
   // Entrada inválida: falta algún dato
   if (!eventId || !seats) {
     return res.status(400).json({ error: "eventId and seats are required" });
   }
 
-  // Le pregunta a Event Service(El otro servicio) por ese evento y espera
-    // Se declara afuera para poder usarla después del try
-   // Se declara afuera para poder usarla después del try
+  // Le pide a Event que aparte los asientos
   let response;
   try {
-    // Le pide a Event que aparte los asientos y espera
     response = await fetch(`${EVENT_SERVICE_URL}/events/${eventId}/reserve`, {
-      method: "POST",                                  // quiere cambiar algo, no solo consultar
-      headers: { "Content-Type": "application/json" }, // avisa que los datos van en JSON
-      body: JSON.stringify({ seats: seats }),          // la entrada: cuántos asientos
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seats: seats }),
     });
   } catch (error) {
     // No contestó: está apagado o no hay conexión
@@ -57,63 +58,51 @@ app.post("/bookings", async (req, res) => {
     const problem = await response.json();
     return res.status(response.status).json(problem);
   }
-  // Convierte la respuesta en un objeto
+
+  // Guarda la reserva, que empieza como PENDING
   const event = await response.json();
-  //
-// Guarda la reserva (como un push_back) y espera
   const booking = await Booking.create({
     eventId: eventId,
     eventName: event.name,
     seats: seats,
   });
-    // El mensaje: qué reserva hay que cobrar
-  const message = { bookingId: booking._id, seats: booking.seats };
 
-  // push a la cola "payments"
-  // JSON.stringify lo vuelve texto y Buffer.from lo vuelve bytes, que es lo que viaja
-  channel.sendToQueue("payments", Buffer.from(JSON.stringify(message)), { persistent: true });
-  // Responde con la reserva guardada
+  // push a la cola: "cobra esta reserva"
+  const message = { bookingId: booking._id, seats: booking.seats };
+  channel.sendToQueue(PAYMENTS_QUEUE, Buffer.from(JSON.stringify(message)), { persistent: true });
+
+  // Responde sin esperar el pago
   res.status(201).json(booking);
 });
 
-
-// Devuelve todas las reservas
-app.get("/bookings", async (req, res) => {
-  // Pide todas las reservas a la base de datos
-  const bookings = await Booking.find();
-  res.json(bookings);
-});
-
-
-
-
 // Se conecta a su propia base de datos
-const MONGO_URL = process.env.MONGO_URL || "mongodb://127.0.0.1:27017/booking-service";
 await mongoose.connect(MONGO_URL);
 console.log("Connected to MongoDB");
 
-
-// Se conecta a RabbitMQ, el programa que guarda las colas
-const RABBITMQ_URL = process.env.RABBITMQ_URL || "amqp://127.0.0.1";
+// Se conecta a RabbitMQ y crea las colas si no existen
 const connection = await amqp.connect(RABBITMQ_URL);
-
-// El canal es por donde se mandan y reciben los mensajes
 const channel = await connection.createChannel();
-
-// Crea la cola "payments" si no existe (como declarar una queue)
-await channel.assertQueue("payments", { durable: true });
+await channel.assertQueue(PAYMENTS_QUEUE, { durable: true });
+await channel.assertQueue(RESULTS_QUEUE, { durable: true });
 console.log("Connected to RabbitMQ");
 
 // Escucha los veredictos de Payment
-await channel.assertQueue("payment-results", { durable: true });
-await channel.consume("payment-results", async (message) => {
+await channel.consume(RESULTS_QUEUE, async (message) => {
   const result = JSON.parse(message.content.toString());
-
-  // Elige el nuevo estado según el veredicto
   const status = result.approved ? "CONFIRMED" : "CANCELLED";
 
-  // Busca la reserva por su id y le cambia el estado
-  await Booking.findByIdAndUpdate(result.bookingId, { status: status });
+  // Cambia el estado de la reserva
+  const booking = await Booking.findByIdAndUpdate(result.bookingId, { status: status });
+
+  // Pago rechazado: devuelve los asientos
+  if (booking && !result.approved) {
+    await fetch(`${EVENT_SERVICE_URL}/events/${booking.eventId}/release`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seats: booking.seats }),
+    });
+  }
+
   console.log(`Booking ${result.bookingId}: ${status}`);
 
   // Ya lo procesé: se borra de la cola
@@ -122,6 +111,5 @@ await channel.consume("payment-results", async (message) => {
 
 // Enciende el servidor y espera consultas
 app.listen(PORT, () => {
-  // Muestra un link para abrirlo con Ctrl + clic
   console.log(`Booking service is running on http://localhost:${PORT}/health`);
 });
